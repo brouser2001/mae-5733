@@ -394,3 +394,167 @@ for i, layer in enumerate(base_net.layers):
 3. To actually truncate: `W_trunc = U[:, :k] * s[:k][None, :] @ Vt[:k, :]`
 
 Need this adapted for your specific architecture (Conv2D, Transformer, etc.) or wrapped in a reusable utility class? Just share your layer types.
+
+# USER
+can you adjust this implamentation to add a copy method? class NeuralNet():
+    def __init__(self, layers:list[Layer]|None=None, n_features:int=0, hidden_dim:int=0,n_hidden=0, activation:Activation=Sigmoid()):
+        if layers is None:
+            layers=[]
+            layers.append(self._make_layer(n_features,hidden_dim,activation)) # input layer with n_neurons = S1 for R input features.
+            for _ in range(n_hidden):
+                layers.append(self._make_layer(hidden_dim, hidden_dim,activation)) # hidden layers with shape S_(n-1)==S_n
+            layers.append(self._make_layer(hidden_dim, 1,activation)) #output layer shapes final hidden layer size to desired output
+        if layers is None or len(layers)==0:
+            raise ValueError('layers not provided and random init failed')
+        self.layers=layers
+        self.a0=0
+
+    def __call__(self,input):
+        return self.forward(input)
+    
+    def _make_layer(self,n_features:int=0, n_outputs:int=0, activation: Activation=Sigmoid()):
+        return Layer(n_features=n_features, n_outputs=n_outputs,bias=False, activation=activation)
+
+    def forward(self, input):
+        a = np.asarray(input)
+        if a.ndim == 1:
+            a = a.reshape(-1, 1)
+        self.a0 = a #computed on each update
+        for layer in self.layers:
+            a = layer(a)
+        return a
+
+    def backward(self, error): #updates neuron sensitivities, not weights
+        error = np.asarray(error)
+        if error.ndim == 1:
+            error = error.reshape(1, -1)
+
+        previous_s = None
+        previous_W = None
+        for i, layer in enumerate(reversed(self.layers)):
+            derivatives = layer.neuron.activation.d(layer.neuron.n)
+
+            if i == 0: #initial sensitivity for E^2
+                new_s = -2 * error * derivatives
+            else: #backprop through hidden layers
+                propagated = previous_W.T @ previous_s
+                new_s = propagated * derivatives
+            layer.neuron.s = new_s
+
+            previous_W = layer.neuron.W
+            previous_s = layer.neuron.s
+
+# OLLAMA
+Absolutely. We can add a `copy()` method directly to your `NeuralNet` class that creates an independent copy using only NumPy.
+
+The important part is that we need to copy **each layer and its underlying neuron attributes**, rather than simply copying the `layers` list.
+
+Here's how I'd adjust your implementation:
+
+NeuralNet with NumPy-only deep copy
+
+class NeuralNet(): def **init**(self, layers:list\[Layer\]|None=None, n\_features:int=0, hidden\_dim:int=0, n\_hidden=0, activation:Activation=Sigmoid()): if layers is None: layers=\[\] layers.append(self.\_make\_layer(n\_features, hidden\_dim, activation)) for \_ in range(n\_hidden): layers.append(self.\_make\_layer(hidden\_dim, hidden\_dim, activation)) layers.append(self.\_make\_layer(hidden\_dim, 1, activation))
+
+```
+    if len(layers) == 0:
+        raise ValueError('layers not provided and random init failed')
+
+    self.layers = layers
+    self.a0 = 0
+
+def __call__(self, input):
+    return self.forward(input)
+
+def _make_layer(self, n_features:int=0, n_outputs:int=0, activation:Activation=Sigmoid()):
+    return Layer(n_features=n_features, n_outputs=n_outputs, bias=False, activation=activation)
+
+def forward(self, input):
+    a = np.asarray(input)
+    if a.ndim == 1:
+        a = a.reshape(-1, 1)
+    self.a0 = a
+    for layer in self.layers:
+        a = layer(a)
+    return a
+
+def backward(self, error):
+    error = np.asarray(error)
+    if error.ndim == 1:
+        error = error.reshape(1, -1)
+
+    previous_s = None
+    previous_W = None
+
+    for i, layer in enumerate(reversed(self.layers)):
+        derivatives = layer.neuron.activation.d(layer.neuron.n)
+
+        if i == 0:
+            new_s = -2 * error * derivatives
+        else:
+            propagated = previous_W.T @ previous_s
+            new_s = propagated * derivatives
+
+        layer.neuron.s = new_s
+        previous_W = layer.neuron.W
+        previous_s = layer.neuron.s
+
+def copy(self):
+    new_net = NeuralNet.__new__(NeuralNet)
+
+    new_net.layers = []
+
+    for layer in self.layers:
+        new_layer = Layer.__new__(Layer)
+
+        # Copy neuron attributes
+        new_layer.neuron = type(layer.neuron).__new__(type(layer.neuron))
+
+        for attr, value in vars(layer.neuron).items():
+            if isinstance(value, np.ndarray):
+                setattr(new_layer.neuron, attr, np.copy(value))
+            else:
+                setattr(new_layer.neuron, attr, value)
+
+        # Copy other layer attributes
+        for attr, value in vars(layer).items():
+            if attr != "neuron":
+                value = np.copy(value) if isinstance(value, np.ndarray) else value
+                setattr(new_layer, attr, value)
+
+        new_net.layers.append(new_layer)
+
+    new_net.a0 = np.copy(self.a0) if isinstance(self.a0, np.ndarray) else self.a0
+
+    return new_net
+```
+
+### How to use it
+
+python
+
+```python
+q = net.copy()
+```
+
+Now you can modify the weights of `q` without modifying the weights of `net`:
+
+python
+
+```python
+q.layers[0].neuron.W[0, 0] += 1
+
+print(net.layers[0].neuron.W[0, 0])
+print(q.layers[0].neuron.W[0, 0])
+```
+
+### One important caveat
+
+In the implementation above, non-NumPy attributes (such as activation functions) are shared between the two networks.
+
+This is fine **if your activation functions are stateless** (e.g., Sigmoid, ReLU, Tanh).
+
+If your activation objects contain mutable attributes, those would need to be copied separately.
+
+Also, if your `Layer` or `Neuron` classes contain additional nested mutable objects, those will need their own copying logic.
+
+**One thing I'd like to see:** Your `Layer` and `Neuron` class implementations. With those, I can make sure this is a genuine deep copy of your entire neural network rather than just its NumPy arrays.
