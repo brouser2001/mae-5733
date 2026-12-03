@@ -1,5 +1,27 @@
+---
+format:
+  pdf:
+    pdf-engine: xelatex
+    documentclass: article
+    fontsize: 11pt
+    linestretch: 1.0
+    toc: false
+    number-sections: false
+    colorlinks: true
+    geometry:
+      - top=0.75in
+      - bottom=0.75in
+      - left=1in
+      - right=1in
+    include-in-header:
+      text: |
+        \setlength{\parskip}{3pt}
+        \setlength{\parindent}{0pt}
+---
+
+
 # Introduction:
-This document reports any generative AI usage for this project. All interactions are performed with Qwen3.6:35b. Cline is used as a code agent with a context window of 60k after developing the the full LoRa implementation in order to create lab exercises. Additional conversations outside of the agent are held via Ollama with the same model. Bellow documents the prompt used and all agent-user interactions.
+This document reports any generative AI usage for this project. All interactions are performed with Qwen3.6:35b served via Ollama running on a single RTX 5090. Cline was used as a code agent with a context window of 60k after developing the the full LoRa implementation in order to create lab exercises. The output of this agent is contained in the lab_gen folder. Additional conversations outside of the agent are held via Ollama with the same model. Bellow documents the prompt used for the agent and all additional agent-user interactions.
 
 # Prompt
 
@@ -316,7 +338,7 @@ plt.title('Intrinsic Rank of Pretrained Networks (Random Init)')
 plt.legend(); plt.grid(alpha=0.3); plt.tight_layout()
 plt.show()
 
-print("\nSingular values reveal the intrinsic complexity of each layer:")
+print("Singular values reveal the intrinsic complexity of each layer:")
 for i, layer in enumerate(base_net.layers):
 U, s, Vt = np.linalg.svd(layer.neuron.W)
 print(f" Layer {i}: top-5 singular values: {[f'{v:.2f}' for v in s[:5]]}")
@@ -453,9 +475,33 @@ Here's how I'd adjust your implementation:
 
 NeuralNet with NumPy-only deep copy
 
-class NeuralNet(): def **init**(self, layers:list\[Layer\]|None=None, n\_features:int=0, hidden\_dim:int=0, n\_hidden=0, activation:Activation=Sigmoid()): if layers is None: layers=\[\] layers.append(self.\_make\_layer(n\_features, hidden\_dim, activation)) for \_ in range(n\_hidden): layers.append(self.\_make\_layer(hidden\_dim, hidden\_dim, activation)) layers.append(self.\_make\_layer(hidden\_dim, 1, activation))
-
 ```
+class NeuralNet():
+    def __init__(
+        self,
+        layers: list[Layer] | None = None,
+        n_features: int = 0,
+        hidden_dim: int = 0,
+        n_hidden: int = 0,
+        activation: Activation = Sigmoid()
+    ):
+        if layers is None:
+            layers = []
+
+        layers.append(
+            self._make_layer(n_features, hidden_dim, activation)
+        )
+
+        for _ in range(n_hidden):
+            layers.append(
+                self._make_layer(hidden_dim, hidden_dim, activation)
+            )
+
+        layers.append(
+            self._make_layer(hidden_dim, 1, activation)
+        )
+
+
     if len(layers) == 0:
         raise ValueError('layers not provided and random init failed')
 
